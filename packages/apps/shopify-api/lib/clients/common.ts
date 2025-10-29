@@ -99,6 +99,54 @@ export function clientLoggerFactory(config: ConfigInterface) {
   };
 }
 
+function indentMultiline(message: string, indent = '  '): string {
+  return message
+    .split('\n')
+    .map((line) => `${indent}${line}`)
+    .join('\n');
+}
+
+function extractReceiptMessages(body: unknown): string[] {
+  const receipts: string[] = [];
+  const seen = new WeakSet<object>();
+
+  const visit = (value: unknown) => {
+    if (!value || typeof value !== 'object') {
+      return;
+    }
+
+    if (seen.has(value as object)) {
+      return;
+    }
+    seen.add(value as object);
+
+    if (!Array.isArray(value) && 'receipt' in (value as Record<string, unknown>)) {
+      const receipt = (value as Record<string, unknown>).receipt;
+      if (typeof receipt !== 'undefined' && receipt !== null) {
+        receipts.push(
+          typeof receipt === 'string'
+            ? receipt
+            : JSON.stringify(receipt, null, 2),
+        );
+      }
+    }
+
+    const children = Array.isArray(value)
+      ? value
+      : Object.values(value as Record<string, unknown>);
+
+    for (const child of children) {
+      if (child && typeof child === 'object') {
+        visit(child);
+      }
+    }
+  };
+
+  visit(body);
+
+  return Array.from(new Set(receipts));
+}
+
 export function throwFailedRequest(
   body: any,
   atMaxRetries: boolean,
@@ -129,6 +177,16 @@ export function throwFailedRequest(
   if (body.errors) {
     errorMessages.push(JSON.stringify(body.errors, null, 2));
   }
+
+  const receiptMessages = extractReceiptMessages(body);
+  if (receiptMessages.length > 0) {
+    errorMessages.push(
+      `Receipt details:\n${receiptMessages
+        .map((receipt) => indentMultiline(receipt))
+        .join('\n')}`,
+    );
+  }
+
   const xRequestId = getHeader(responseHeaders, 'x-request-id');
   if (xRequestId) {
     errorMessages.push(

@@ -5,9 +5,10 @@ import {
   LogContent,
 } from '@shopify/admin-api-client';
 
-import {clientLoggerFactory} from '../common';
+import {clientLoggerFactory, throwFailedRequest} from '../common';
 import {testConfig} from '../../__tests__/test-config';
 import * as loggerModule from '../../logger';
+import * as ShopifyErrors from '../../error';
 
 // Mock the logger module
 jest.mock('../../logger', () => ({
@@ -460,5 +461,33 @@ describe('clientLoggerFactory', () => {
 
       expect(mockLogger).toHaveBeenCalledWith(config);
     });
+  });
+});
+
+describe('throwFailedRequest', () => {
+  it('includes receipt details when present in the error payload', () => {
+    const body = {
+      errors: {
+        fulfillment: [
+          {
+            receipt: {
+              status: 'capture_skipped',
+              message: 'Payment must be captured manually before fulfilling.',
+            },
+          },
+        ],
+      },
+    };
+
+    const response = new Response(null, {
+      status: 422,
+      statusText: 'Unprocessable Entity',
+      headers: {'x-request-id': 'test-request'},
+    });
+
+    const throwingFn = () => throwFailedRequest(body, false, response);
+
+    expect(throwingFn).toThrow(ShopifyErrors.HttpResponseError);
+    expect(throwingFn).toThrowError(/Receipt details[\s\S]*capture_skipped/);
   });
 });
